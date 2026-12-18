@@ -2,29 +2,42 @@ name: Use-case stories
 
 on:
   push:
+    branches: [master]
     paths:
-      - 'docs/use-cases/**'
-      - 'tools/generate_use_case_coverage.py'
-      - 'tools/validate_use_cases.py'
-      - 'tools/test_validate_use_cases.py'
+      - "docs/use-cases/**"
+      - "tools/generate_use_case_coverage.py"
+      - "tools/validate_use_cases.py"
+      - "tools/test_validate_use_cases.py"
+      - ".github/workflows/use-case-coverage.yml"
   pull_request:
     paths:
-      - 'docs/use-cases/**'
-      - 'tools/generate_use_case_coverage.py'
-      - 'tools/validate_use_cases.py'
-      - 'tools/test_validate_use_cases.py'
+      - "docs/use-cases/**"
+      - "tools/generate_use_case_coverage.py"
+      - "tools/validate_use_cases.py"
+      - "tools/test_validate_use_cases.py"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   coverage:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.12'
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
       - name: Verify the coverage index matches the submissions
         run: python3 tools/generate_use_case_coverage.py --check
       - name: Validate the documented shape of every story
         run: python3 tools/validate_use_cases.py
-      - name: Run the validator's regression tests
+      - name: Run the validator regression tests
         run: python3 -m unittest tools.test_validate_use_cases -v

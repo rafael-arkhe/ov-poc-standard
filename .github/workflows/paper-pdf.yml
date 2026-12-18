@@ -1,59 +1,77 @@
 name: Paper PDF
 
-# The paper download went five weeks stale once. This workflow keeps it
-# honest: every PR touching the paper proves the source still compiles, and
-# every merge to master rebuilds the PDF and publishes it to the paper-latest
-# release, which is the public download URL the READMEs link.
 on:
   push:
     branches: [master]
     paths:
-      - 'paper/**'
-      - 'images/diagrams/**'
-      - 'tools/generate_diagrams.py'
-      - 'tools/generate_charts.py'
-      - 'tools/build_paper_figures.sh'
+      - "paper/**"
+      - "images/diagrams/**"
+      - "tools/generate_diagrams.py"
+      - "tools/generate_charts.py"
+      - "tools/build_paper_figures.sh"
+      - ".github/workflows/paper-pdf.yml"
   pull_request:
     paths:
-      - 'paper/**'
+      - "paper/**"
+      - ".github/workflows/paper-pdf.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.12'
-      - name: Install the toolchain
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install pinned toolchain (SHA-256 verified)
         run: |
+          set -euo pipefail
           sudo apt-get update -q
           sudo apt-get install -y -q librsvg2-bin python3-pygments
-          curl --proto '=https' --tlsv1.2 -fsSL https://drop-sh.fullyjustified.net | sh
-          sudo mv tectonic /usr/local/bin/
-      - name: Build the figures from the repository's SVGs
+          TECTONIC_VERSION="0.17.0"
+          TECTONIC_SHA256="1a715688baf591e650c8aeb160ae934e181685eecbb38b317de30b269ac5d606"
+          curl -fsSL "https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC_VERSION}/tectonic-${TECTONIC_VERSION}-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/tectonic.tar.gz
+          echo "${TECTONIC_SHA256}  /tmp/tectonic.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/tectonic.tar.gz -C /tmp tectonic
+          sudo install -m 0755 /tmp/tectonic /usr/local/bin/tectonic
+          rm -f /tmp/tectonic.tar.gz /tmp/tectonic
+      - name: Build the figures from the repository SVGs
         run: ./tools/build_paper_figures.sh
       - name: Compile the paper
-        run: |
-          cd paper
-          tectonic -Z shell-escape main.tex
+        working-directory: paper
+        run: tectonic -Z shell-escape main.tex
       - name: Upload the PDF for reviewers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: proof-of-control-paper
           path: paper/main.pdf
-      # Master is protected (LFDT repository rules reject direct pushes, the
-      # bot's included), so the fresh build is published as a release asset:
-      # a stable public download URL that CI refreshes on every merge.
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: proof-of-control-paper
+          path: paper/
       - name: Publish the fresh PDF to the paper-latest release (master only)
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view paper-latest >/dev/null 2>&1 || \
-            gh release create paper-latest --title "Proof-of-Control paper - latest build" \
-              --notes "Rebuilt by CI from master on every merge that touches the paper. Download main.pdf below." \
-              --latest=false
+          gh release view paper-latest >/dev/null 2>&1 ||             gh release create paper-latest --title "Proof-of-Control paper - latest build"               --notes "Rebuilt by CI from master on every merge that touches the paper. Download main.pdf below."               --latest=false
           gh release upload paper-latest paper/main.pdf --clobber
