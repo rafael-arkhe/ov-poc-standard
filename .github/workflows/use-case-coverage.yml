@@ -15,7 +15,6 @@ on:
       - "tools/generate_use_case_coverage.py"
       - "tools/validate_use_cases.py"
       - "tools/test_validate_use_cases.py"
-      - ".github/workflows/use-case-coverage.yml"
   workflow_dispatch:
 
 concurrency:
